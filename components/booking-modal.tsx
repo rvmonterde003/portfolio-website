@@ -5,8 +5,9 @@ import { track } from "@vercel/analytics"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { civilSlots } from "@/lib/civil-slots"
 import { bookingFallbackUrl, type BookingIntent } from "@/lib/booking"
-import { bookRequestSchema, SERVICE_LABELS, SERVICES, toService, type AvailabilityResponse, type BookingError, type BookResponse, type Service, type Slot } from "@/lib/booking-contract"
+import { AI_TOOL_LABELS, AI_TOOLS, bookRequestSchema, SERVICE_LABELS, toService, type AiTool, type AvailabilityResponse, type BookingError, type BookResponse, type Slot } from "@/lib/booking-contract"
 import { DAY_MS, manilaDate, manilaMidnight } from "@/lib/server/slots"
 
 const label = "font-atkinson text-xs font-bold uppercase tracking-widest"
@@ -133,23 +134,24 @@ async function responseJson<T>(response: Response): Promise<T> {
   return response.json() as Promise<T>
 }
 
+const CHECK_FIELDS = "Check the highlighted fields"
+
 function errorMessage(error: unknown) {
   if (error instanceof ApiError) {
     if (error.status === 429) return "Too many requests. Please try again later."
     if (error.status === 503) return "Booking is temporarily unavailable. You can use the booking link below."
     if (error.status === 403) return "We couldn't verify this booking. Use a permanent email and complete verification again."
-    if (error.status === 400) return "Check the highlighted fields"
+    if (error.status === 400) return CHECK_FIELDS
   }
   return "Could not connect. Please retry."
 }
 
-type FieldName = "name" | "email" | "org" | "service" | "note"
+type FieldName = "name" | "email" | "aiTool" | "note"
 const FIELD_COPY: Record<FieldName, string> = {
   name: "Enter your name.",
-  email: "Enter a valid work email.",
-  org: "Enter your company or website.",
-  service: "Choose one option.",
-  note: "Add more detail: at least 40 characters and 5 words.",
+  email: "Enter a valid email.",
+  aiTool: "Choose one.",
+  note: "Add a few words, so I can prepare.",
 }
 
 type Props = BookingIntent & {
@@ -158,7 +160,7 @@ type Props = BookingIntent & {
   onCloseAutoFocus: (event: Event) => void
 }
 
-export function BookingModal({ source, service, open, onOpenChange, onCloseAutoFocus }: Props) {
+export function BookingModal({ source, service, slot: initialSlot, note: initialNote, aiTool: initialTool, open, onOpenChange, onCloseAutoFocus }: Props) {
   const mobile = useIsMobile()
   const id = useId()
   const [openedAt] = useState(() => new Date())
@@ -166,17 +168,16 @@ export function BookingModal({ source, service, open, onOpenChange, onCloseAutoF
   const [day, setDay] = useState("")
   const [week, setWeek] = useState(0)
   const [slots, setSlots] = useState<Slot[]>([])
-  const [ownerTimezone, setOwnerTimezone] = useState("")
   const [loading, setLoading] = useState(true)
   const [fetchError, setFetchError] = useState<unknown>(null)
   const [refresh, setRefresh] = useState(0)
-  const [selected, setSelected] = useState<Slot | null>(null)
-  const [step, setStep] = useState<"time" | "form" | "done">("time")
+  const [selected, setSelected] = useState<Slot | null>(initialSlot ?? null)
+  const [step, setStep] = useState<"time" | "form" | "done">(initialSlot ? "form" : "time")
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [org, setOrg] = useState("")
-  const [selectedService, setSelectedService] = useState<Service | "">(() => toService(service) ?? "")
-  const [note, setNote] = useState("")
+  const [aiTool, setAiTool] = useState<AiTool | "">(initialTool ?? "")
+  const [note, setNote] = useState(initialNote ?? "")
   const [company, setCompany] = useState("")
   const [touched, setTouched] = useState<Partial<Record<FieldName, boolean>>>({})
   const [showErrors, setShowErrors] = useState(false)
@@ -214,8 +215,7 @@ export function BookingModal({ source, service, open, onOpenChange, onCloseAutoF
     })).then((results) => {
       if (controller.signal.aborted) return
       const unique = new Map(results.flatMap((result) => result.slots).map((slot) => [slot.start, slot]))
-      setSlots([...unique.values()].filter((slot) => Date.parse(slot.start) > Date.now()).sort((a, b) => Date.parse(a.start) - Date.parse(b.start)))
-      setOwnerTimezone(results[0].timezone)
+      setSlots(civilSlots([...unique.values()].filter((slot) => Date.parse(slot.start) > Date.now()).sort((a, b) => Date.parse(a.start) - Date.parse(b.start))))
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) setFetchError(error)
     }).finally(() => {
@@ -247,7 +247,7 @@ export function BookingModal({ source, service, open, onOpenChange, onCloseAutoF
     setRefresh((value) => value + 1)
   }
 
-  const request = { start: selected?.start ?? "", name, email, org, note, source, service: selectedService, turnstileToken: token, company }
+  const request = { start: selected?.start ?? "", name, email, org, note, aiTool, source, service: toService(service) ?? "intro", turnstileToken: token, company }
   const validation = bookRequestSchema.safeParse(request)
   const fieldErrors: Partial<Record<FieldName, string[]>> = validation.success ? {} : validation.error.flatten().fieldErrors
   function fieldError(field: FieldName) {
@@ -263,7 +263,7 @@ export function BookingModal({ source, service, open, onOpenChange, onCloseAutoF
     const parsed = bookRequestSchema.safeParse(request)
     if (!parsed.success) {
       setShowErrors(true)
-      setMessage("Check the highlighted fields")
+      setMessage(CHECK_FIELDS)
       return
     }
     submission.current = true
@@ -303,19 +303,19 @@ export function BookingModal({ source, service, open, onOpenChange, onCloseAutoF
   const Description = mobile ? DrawerDescription : DialogDescription
   const content = <>
     <div className="space-y-2 pr-8">
-      <p className={label}>Let&apos;s talk</p>
-      <Title className="text-2xl font-bold tracking-tight text-ink">Book a discovery call</Title>
-      <Description className="text-sm text-ink-muted">30 minutes to talk through your project.{toService(service) ? ` Topic: ${SERVICE_LABELS[toService(service)!]}.` : ""}</Description>
+      <p className={label}>{step === "time" ? "Step 1 of 2" : step === "form" ? "Step 2 of 2" : "Done"}</p>
+      <Title ref={successHeading} tabIndex={-1} className="text-2xl font-bold tracking-tight text-ink outline-none">{step === "done" ? "You're booked" : "Book a 30-minute call"}</Title>
+      <Description className="break-words text-sm text-ink-muted">{step === "done" ? `Invite sent to ${confirmedEmail} with a Google Meet link.` : "Free, on Google Meet, with me and not a sales rep."}{step !== "done" && toService(service) && toService(service) !== "intro" ? ` Topic: ${SERVICE_LABELS[toService(service)!]}.` : ""}</Description>
     </div>
     <div aria-live="polite" aria-atomic="true" role="status" className="text-sm">
-      {message && <p className="rounded-sm border border-line/30 p-3">{message}</p>}
+      {message && !(message === CHECK_FIELDS && validation.success) && <p className="rounded-sm border border-line/30 p-3">{message}</p>}
       {submitting && <p>Sending your invitation…</p>}
       {step === "done" && <p className="sr-only">Invite sent to {confirmedEmail} with a Google Meet link.</p>}
     </div>
     {fallback && fallbackLink}
     {step === "time" && <div className="space-y-5">
       <fieldset>
-        <legend className={`${label} mb-3`}>1. Pick a day</legend>
+        <legend className={`${label} mb-3`}>Pick a day</legend>
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
           {days.map((date) => <button key={dateKey(date)} type="button" aria-pressed={activeDay === dateKey(date)} aria-label={fullDate.format(date)} onClick={() => {
             setDay(dateKey(date))
@@ -328,8 +328,8 @@ export function BookingModal({ source, service, open, onOpenChange, onCloseAutoF
         </div>
       </fieldset>
       <section aria-labelledby={`${id}-times`} aria-busy={loading} className="space-y-3">
-        <h3 id={`${id}-times`} className={label}>2. Pick a time</h3>
-        <p className="break-words text-sm text-ink-muted">Your timezone: {timezone}<br />{ownerTimezone && `Host timezone: ${ownerTimezone}`}</p>
+        <h3 id={`${id}-times`} className={label}>Pick a time</h3>
+        <p className="break-words text-sm text-ink-muted">Times are in your timezone: {timezone}</p>
         {loading ? <div role="status">
           <span className="sr-only">Loading available times</span>
           <div className="grid grid-cols-2 gap-2" aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <div key={index} className="h-11 animate-pulse rounded-sm bg-ink/10 motion-reduce:animate-none" />)}</div>
@@ -341,21 +341,21 @@ export function BookingModal({ source, service, open, onOpenChange, onCloseAutoF
           <p>No open times this week</p>
           {week < 2 ? <button type="button" className={button} onClick={() => { setWeek((value) => value + 1); setDay(""); setSelected(null) }}>Next week</button> : <p className="text-sm text-ink-muted">No later times in the next three weeks. Please check back soon.</p>}
         </div> : !daySlots.length ? <p role="status" className="text-sm text-ink-muted">No open times on this day. Choose another day.</p> : <div className="grid grid-cols-2 gap-2">
-          {daySlots.map((slot) => <button type="button" key={slot.start} className={button} onClick={() => { setSelected(slot); setStep("form") }}>
+          {daySlots.map((slot) => <button type="button" key={slot.start} className={button} onClick={() => { track("booking_slot_picked", { source }); setSelected(slot); setStep("form") }}>
             {timeFormat.format(new Date(slot.start))} – {timeFormat.format(new Date(slot.end))}
           </button>)}
         </div>}
       </section>
     </div>}
     {step === "form" && selected && <form onSubmit={submit} className="space-y-4">
-      <div className="space-y-2 border-b border-line/20 pb-4">
-        <h3 ref={formHeading} tabIndex={-1} className={`${label} outline-none`}>3. Your details</h3>
-        <p className="text-sm">{fullDate.format(new Date(selected.start))}<br />{timeFormat.format(new Date(selected.start))} – {timeFormat.format(new Date(selected.end))} ({timezone})</p>
-        <p className="text-xs text-ink-muted">Host timezone: {ownerTimezone}</p>
-        <button type="button" disabled={submitting} className={button} onClick={() => { setStep("time"); setToken(initialToken) }}>Change time</button>
+      <div className="flex items-end justify-between gap-4 border-b border-line/20 pb-4">
+        <div className="space-y-2"><h3 ref={formHeading} tabIndex={-1} className={`${label} outline-none`}>Your details</h3>
+        <p className="text-sm">{fullDate.format(new Date(selected.start))}<br />{timeFormat.format(new Date(selected.start))} – {timeFormat.format(new Date(selected.end))} ({timezone})</p></div>
+        <button type="button" disabled={submitting} className={`shrink-0 ${button}`} onClick={() => { setStep("time"); setToken(initialToken) }}>Change time</button>
       </div>
       <fieldset disabled={submitting} className="min-w-0 space-y-4">
         <legend className="sr-only">Contact details</legend>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <label htmlFor={`${id}-name`} className={label}>Name</label>
           <input id={`${id}-name`} name="name" autoComplete="name" required maxLength={100} placeholder="Jane Reyes" value={name}
@@ -364,48 +364,52 @@ export function BookingModal({ source, service, open, onOpenChange, onCloseAutoF
           {fieldError("name") && <p id={`${id}-name-error`} className="text-sm text-red-600 dark:text-red-400">{fieldError("name")}</p>}
         </div>
         <div className="space-y-2">
-          <label htmlFor={`${id}-email`} className={label}>Work email</label>
+          <label htmlFor={`${id}-email`} className={label}>Email</label>
           <input id={`${id}-email`} name="email" type="email" autoComplete="email" required maxLength={254} placeholder="jane@company.com" value={email}
             onChange={(event) => setEmail(event.target.value)} onBlur={() => markTouched("email")}
             aria-invalid={!!fieldError("email")} aria-describedby={fieldError("email") ? `${id}-email-error` : undefined} className={input} />
           {fieldError("email") && <p id={`${id}-email-error`} className="text-sm text-red-600 dark:text-red-400">{fieldError("email")}</p>}
         </div>
-        <div className="space-y-2">
-          <label htmlFor={`${id}-org`} className={label}>Company or website</label>
-          <input id={`${id}-org`} name="org" autoComplete="organization" required maxLength={120} placeholder="Acme Robotics or acme.io" value={org}
-            onChange={(event) => setOrg(event.target.value)} onBlur={() => markTouched("org")}
-            aria-invalid={!!fieldError("org")} aria-describedby={fieldError("org") ? `${id}-org-error` : undefined} className={input} />
-          {fieldError("org") && <p id={`${id}-org-error`} className="text-sm text-red-600 dark:text-red-400">{fieldError("org")}</p>}
         </div>
+        <fieldset className="space-y-2">
+          <legend className={`${label} mb-2`}>Which AI do you use today?</legend>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {AI_TOOLS.map((value) => <button key={value} type="button" aria-pressed={aiTool === value}
+              onClick={() => { setAiTool(value); markTouched("aiTool") }}
+              className={`${button} ${aiTool === value ? "bg-ink text-surface hover:bg-ink/90" : ""}`}>{AI_TOOL_LABELS[value]}</button>)}
+          </div>
+          {fieldError("aiTool") && <p className="text-sm text-red-600 dark:text-red-400">{fieldError("aiTool")}</p>}
+        </fieldset>
         <div className="space-y-2">
-          <label htmlFor={`${id}-service`} className={label}>What do you need?</label>
-          <select id={`${id}-service`} name="service" required value={selectedService}
-            onChange={(event) => setSelectedService(event.target.value as Service | "")} onBlur={() => markTouched("service")}
-            aria-invalid={!!fieldError("service")} aria-describedby={fieldError("service") ? `${id}-service-error` : undefined} className={input}>
-            <option value="" disabled>Choose one</option>
-            {SERVICES.map((value) => <option key={value} value={value}>{SERVICE_LABELS[value]}</option>)}
-          </select>
-          {fieldError("service") && <p id={`${id}-service-error`} className="text-sm text-red-600 dark:text-red-400">{fieldError("service")}</p>}
-        </div>
-        <div className="space-y-2">
-          <label htmlFor={`${id}-note`} className={label}>What&apos;s it about?</label>
-          <textarea id={`${id}-note`} name="note" rows={4} required maxLength={2000}
-            placeholder="What you're building, what's broken, and what you want out of the call" value={note}
+          <label htmlFor={`${id}-note`} className={label}>What should it do for you?</label>
+          <textarea id={`${id}-note`} name="note" rows={3} required maxLength={2000}
+            placeholder="Example: tell me every Monday which invoices are late" value={note}
             onChange={(event) => setNote(event.target.value)} onBlur={() => markTouched("note")}
-            aria-invalid={!!fieldError("note")} aria-describedby={`${id}-note-help${fieldError("note") ? ` ${id}-note-error` : ""}`} className={`${input} resize-y`} />
-          <p id={`${id}-note-help`} className="text-xs text-ink-muted">{note.trim().length}/40 characters minimum</p>
+            aria-invalid={!!fieldError("note")} aria-describedby={fieldError("note") ? `${id}-note-error` : undefined} className={`${input} resize-y`} />
           {fieldError("note") && <p id={`${id}-note-error`} className="text-sm text-red-600 dark:text-red-400">{fieldError("note")}</p>}
+        </div>
+        <div className="space-y-2">
+          <label htmlFor={`${id}-org`} className={label}>Website <span className="font-normal normal-case tracking-normal text-ink-muted">(optional)</span></label>
+          <input id={`${id}-org`} name="org" autoComplete="url" maxLength={120} placeholder="yourcompany.com" value={org}
+            onChange={(event) => setOrg(event.target.value)} className={input} />
         </div>
         <div aria-hidden="true" className="fixed -left-[10000px] top-0 h-px w-px overflow-hidden"><label htmlFor={`${id}-company`}>Reference code</label><input id={`${id}-company`} name="company" tabIndex={-1} autoComplete="off" maxLength={200} value={company} onChange={(event) => setCompany(event.target.value)} /></div>
       </fieldset>
       <Verification onToken={setToken} resetVersion={resetVersion} />
-      <button type="submit" disabled={submitting || !token || !validation.success} className={`${button} ${label} w-full bg-ink text-surface hover:bg-ink/90`}>{submitting ? "Booking…" : "Confirm booking"}</button>
+      <button type="submit" disabled={submitting || !token} className={`${button} ${label} w-full bg-ink text-surface hover:bg-ink/90`}>{submitting ? "Booking…" : "Book my call"}</button>
+      <p className="text-xs text-ink-muted">Your details are used only for this call. No newsletter.</p>
       {sitekey && !token && <p className="text-sm text-ink-muted" role="status">Complete verification to confirm your booking.</p>}
     </form>}
-    {step === "done" && <div className="space-y-4 py-4">
-      <h3 ref={successHeading} tabIndex={-1} className="text-2xl font-bold outline-none">You&apos;re booked.</h3>
-      <p className="break-words">Invite sent to {confirmedEmail} with a Google Meet link.</p>
-      {selected && <p className="text-sm text-ink-muted">{fullDate.format(new Date(selected.start))}, {timeFormat.format(new Date(selected.start))} ({timezone})</p>}
+    {step === "done" && <div className="space-y-4">
+      {selected && <p className="text-lg font-semibold">{fullDate.format(new Date(selected.start))}, {timeFormat.format(new Date(selected.start))} ({timezone})</p>}
+      <div className="border-t border-line/20 pt-4">
+        <p className={`${label} mb-3`}>Before we talk</p>
+        <ol className="list-decimal space-y-2 pl-5 text-sm text-ink-muted">
+          <li>Accept the calendar invite. If it is missing, check your spam folder.</li>
+          <li>Write down three questions you ask about your business each week.</li>
+          <li>List the apps where the answers live. Do not send me any passwords.</li>
+        </ol>
+      </div>
       <button type="button" className={button} onClick={() => onOpenChange(false)}>Done</button>
     </div>}
   </>

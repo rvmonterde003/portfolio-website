@@ -2,7 +2,7 @@ import "server-only"
 
 // Keep calendar rules pure so they can also be checked without a Next.js runtime.
 export {
-  TIMEZONE, WORKING_DAYS, WORK_START_HOUR, WORK_END_HOUR, SLOT_MINUTES,
+  TIMEZONE, WORKING_DAYS, WORK_WINDOWS, SLOT_MINUTES,
   BUFFER_MINUTES, MIN_NOTICE_HOURS, MAX_DAYS_AHEAD,
 } from "./slots"
 

@@ -1,6 +1,6 @@
 import Image from "./opengraph-image"
 
-export const alt = "Monterde Systems | AI Automation & Systems Engineering"
+export const alt = "You don't need another app. Monterde Systems"
 export const size = { width: 1200, height: 630 }
 export const contentType = "image/png"
 

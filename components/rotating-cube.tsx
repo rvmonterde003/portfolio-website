@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useMemo } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Canvas, useFrame } from "@react-three/fiber"
 import { OrbitControls } from "@react-three/drei"
 import * as THREE from "three"
@@ -111,13 +111,27 @@ function GridCube({ color }: { color: string }) {
 export default function RotatingCube() {
   const { resolvedTheme } = useTheme()
   const strokeColor = resolvedTheme === "light" ? "#1e1e1e" : "#e4e4e4"
+  const box = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(true)
+  const [still, setStill] = useState(false)
+  const [mouse, setMouse] = useState(false)
+
+  useEffect(() => {
+    setStill(window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+    // Drag to rotate is mouse only: on touch screens it would trap the page scroll.
+    setMouse(window.matchMedia("(pointer: fine)").matches)
+    if (!box.current) return
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting))
+    observer.observe(box.current)
+    return () => observer.disconnect()
+  }, [])
 
   return (
-    <div className="w-full h-[400px] md:h-full cursor-grab active:cursor-grabbing">
-      <Canvas camera={{ position: [0, 0, 6], fov: 45 }}>
+    <div ref={box} className={`h-full w-full ${mouse ? "cursor-grab active:cursor-grabbing" : "pointer-events-none"}`}>
+      <Canvas camera={{ position: [0, 0, 6], fov: 45 }} dpr={[1, 1.75]} frameloop={still ? "demand" : visible ? "always" : "never"}>
         <GridCube color={strokeColor} />
         <AudioRipple color={strokeColor} />
-        <OrbitControls enableZoom={false} autoRotate autoRotateSpeed={0.5} />
+        {mouse && <OrbitControls enableZoom={false} enablePan={false} autoRotate={!still} autoRotateSpeed={0.5} />}
       </Canvas>
     </div>
   )

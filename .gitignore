@@ -30,3 +30,7 @@ next-env.d.ts
 # MemPalace per-project files (issue #185)
 mempalace.yaml
 entities.json
+
+# local OAuth material, never commit (repo is public)
+/connectors/
+/.eeve/

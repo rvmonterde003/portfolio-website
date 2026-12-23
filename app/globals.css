@@ -164,47 +164,41 @@
   text-wrap: balance;
 }
 
-@keyframes fade-in-top {
-  from {
-    opacity: 0;
-    transform: translateY(-20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+/* Signal that travels along a cord into the cube. */
+@keyframes cord-pulse {
+  from { stroke-dashoffset: 100; }
+  to { stroke-dashoffset: 0; }
+}
+.cord-pulse {
+  stroke-dasharray: 6 94;
+  animation: cord-pulse 3.2s linear infinite;
+}
+
+@keyframes wave-bar {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+.wave-bar {
+  transform-origin: center;
+  animation: wave-bar 1.6s ease-in-out infinite;
+}
+
+/* Sections rise as they enter. Browsers without scroll timelines just show them. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(24px); }
+      to { opacity: 1; transform: none; }
+    }
+    .rise {
+      animation: rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 35%;
+    }
   }
 }
 
-.animate-fade-in-top {
-  animation: fade-in-top 0.8s ease-out forwards;
-}
-
-@keyframes slide-in-left {
-  from {
-    opacity: 0;
-    transform: translateX(-50px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-.animate-slide-left {
-  animation: slide-in-left 1s ease-out forwards;
-}
-
-@keyframes slide-in-right {
-  from {
-    opacity: 0;
-    transform: translateX(50px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-.animate-slide-right {
-  animation: slide-in-right 1s ease-out forwards;
+@media (prefers-reduced-motion: reduce) {
+  .cord-pulse, .wave-bar { animation: none; }
+  html { scroll-behavior: auto !important; }
 }

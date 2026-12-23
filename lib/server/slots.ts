@@ -3,8 +3,8 @@ import { SLOT_MINUTES, type Slot } from "../booking-contract"
 export { SLOT_MINUTES }
 export const TIMEZONE = "Asia/Manila"
 export const WORKING_DAYS = [1, 2, 3, 4, 5] as const
-export const WORK_START_HOUR = 9
-export const WORK_END_HOUR = 17
+// Manila hours. The late window is 8 to 11am in New York during US winter time (9am to noon in summer).
+export const WORK_WINDOWS = [[9, 17], [21, 24]] as const
 export const BUFFER_MINUTES = 15
 export const MIN_NOTICE_HOURS = 24
 export const MAX_DAYS_AHEAD = 30
@@ -35,9 +35,8 @@ export function isSlotValid(start: string, now: Date = new Date()): boolean {
   return (
     WORKING_DAYS.some((day) => day === local.getUTCDay()) &&
     local.getUTCSeconds() === 0 && local.getUTCMilliseconds() === 0 &&
-    minutes >= WORK_START_HOUR * 60 &&
-    minutes + SLOT_MINUTES <= WORK_END_HOUR * 60 &&
-    (minutes - WORK_START_HOUR * 60) % SLOT_MINUTES === 0
+    WORK_WINDOWS.some(([open, close]) =>
+      minutes >= open * 60 && minutes + SLOT_MINUTES <= close * 60 && (minutes - open * 60) % SLOT_MINUTES === 0)
   )
 }
 
@@ -63,10 +62,12 @@ export function buildSlots(fromDate: string, days: number, busy: BusyInterval[],
   // Skip old dates without changing the requested date range.
   const firstDay = Math.max(first, manilaMidnight(manilaDate(now)).getTime())
   for (let day = firstDay; day < rangeEnd; day += DAY_MS) {
-    for (let minute = WORK_START_HOUR * 60; minute + SLOT_MINUTES <= WORK_END_HOUR * 60; minute += SLOT_MINUTES) {
-      const start = new Date(day + minute * MINUTE).toISOString()
-      const end = new Date(day + (minute + SLOT_MINUTES) * MINUTE).toISOString()
-      if (isSlotValid(start, now) && !overlapsBusy(start, end, busy)) slots.push({ start, end })
+    for (const [open, close] of WORK_WINDOWS) {
+      for (let minute = open * 60; minute + SLOT_MINUTES <= close * 60; minute += SLOT_MINUTES) {
+        const start = new Date(day + minute * MINUTE).toISOString()
+        const end = new Date(day + (minute + SLOT_MINUTES) * MINUTE).toISOString()
+        if (isSlotValid(start, now) && !overlapsBusy(start, end, busy)) slots.push({ start, end })
+      }
     }
   }
   return slots
