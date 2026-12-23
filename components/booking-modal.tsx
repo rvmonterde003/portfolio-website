@@ -19,7 +19,6 @@ const sitekey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim()
 const initialToken = !sitekey && process.env.NODE_ENV !== "production" ? "mock" : ""
 
 type Turnstile = {
-  ready: (callback: () => void) => void
   render: (container: HTMLElement, options: {
     sitekey: string; theme: "auto"; size: "flexible"; callback: (token: string) => void
     "expired-callback": () => void; "error-callback": () => void
@@ -35,7 +34,7 @@ function turnstileApi() {
 let scriptPromise: Promise<Turnstile> | undefined
 function loadTurnstile(): Promise<Turnstile> {
   const existing = turnstileApi()
-  if (existing) return new Promise((resolve) => existing.ready(() => resolve(existing)))
+  if (existing) return Promise.resolve(existing)
   if (scriptPromise) return scriptPromise
   scriptPromise = new Promise<Turnstile>((resolve, reject) => {
     const script = document.createElement("script")
@@ -51,10 +50,9 @@ function loadTurnstile(): Promise<Turnstile> {
     script.onload = () => {
       const api = turnstileApi()
       if (!api) return fail()
-      api.ready(() => {
-        window.clearTimeout(timeout)
-        resolve(api)
-      })
+      // The API is ready once the script has loaded. turnstile.ready() throws for async scripts.
+      window.clearTimeout(timeout)
+      resolve(api)
     }
     document.head.appendChild(script)
   }).catch((error: unknown) => {
